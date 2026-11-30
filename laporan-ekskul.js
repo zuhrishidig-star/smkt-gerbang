@@ -27,7 +27,7 @@
    *   sesi: [{ tgl, pelatih: [nama], ttd: [nama], materi, status: { nis: 'Hadir' }, adaFoto }],
    *   anggota: [{ nis, nama, kelas, keluar }],
    *   foto: [{ data (dataURL JPEG), tgl }],
-   *   pembina: 'Nama Pembina', kepsek: { nama, nip }, kop: dataURL PNG (opsional)
+   *   pembina: 'Nama Pembina', pembinaNip, kop: dataURL PNG (opsional)
    * } */
   function susunPdf(jsPDF, d) {
     const doc = new jsPDF({ unit: 'mm', format: F4, orientation: 'portrait' });
@@ -102,19 +102,15 @@
     if (tanpaFoto) catatan.push(tanpaFoto + ' pertemuan belum dilengkapi foto kegiatan.');
     teks(catatan.join(' '), TEPI, y); y += 8;
 
-    /* tanda tangan */
+    /* tanda tangan pembina (tanpa Kepala Sekolah) */
     if (y + 40 > bawah) { doc.addPage(); y = TEPI + 5; }
     doc.setFont('times', 'normal'); doc.setFontSize(11);
-    const kiri = TEPI + 5, kanan = F4[0] / 2 + 15;
-    teks('Mengetahui,', kiri, y);
+    const kanan = F4[0] / 2 + 15;
     teks('Wonosari, ' + akhirBulan(d.bulan), kanan, y); y += 5;
-    teks('Kepala ' + (d.sekolah || 'SMP Negeri 1 Wonosari'), kiri, y);
     teks('Pembina Ekstrakurikuler', kanan, y); y += 24;
     doc.setFont('times', 'bold');
-    teks(d.kepsek && d.kepsek.nama ? d.kepsek.nama : '.................................................', kiri, y);
     teks(d.pembina || '.................................................', kanan, y); y += 5;
     doc.setFont('times', 'normal');
-    teks('NIP. ' + (d.kepsek && d.kepsek.nip ? d.kepsek.nip : '......................................'), kiri, y);
     if (d.pembinaNip) teks('NIP. ' + d.pembinaNip, kanan, y);
 
     /* ---------- Lampiran foto ---------- */
@@ -283,10 +279,7 @@
       '<div><label class="label" for="le-kegiatan">Kegiatan bila catatan kosong</label><input id="le-kegiatan" class="isian" type="text" maxlength="60" value="' + esc(per.kegiatan || 'Latihan Rutin') + '"></div>' +
       '<div><label class="label" for="le-foto">Foto lampiran</label><select id="le-foto" class="isian">' +
       [['6', '6 foto (merata per pertemuan)'], ['12', '12 foto'], ['0', 'Semua foto']].map((o) => '<option value="' + o[0] + '"' + (String(per.maksFoto || '6') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') +
-      '</select></div></div><div class="dua-kolom">' +
-      '<div><label class="label" for="le-kepsek">Nama Kepala Sekolah <span class="redup">(opsional)</span></label><input id="le-kepsek" class="isian" type="text" maxlength="80" value="' + esc(s.kepsek || '') + '"></div>' +
-      '<div><label class="label" for="le-nip">NIP Kepala Sekolah <span class="redup">(opsional)</span></label><input id="le-nip" class="isian" type="text" maxlength="30" value="' + esc(s.nip || '') + '"></div>' +
-      '</div>' +
+      '</select></div></div>' +
       '<div class="aksi-riwayat"><button type="button" class="tombol tombol-utama" data-le="pdf">Unduh daftar hadir pelatih (PDF)</button>' +
       '<button type="button" class="tombol tombol-garis" data-le="csv">Unduh rekap anggota (Excel/CSV)</button></div>' +
       '<p class="status-simpan" id="le-status" aria-live="polite"></p></div>';
@@ -295,10 +288,9 @@
   function bacaForm(aktif) {
     const v = (id) => (document.getElementById(id) || {}).value || '';
     const opsi = { tempat: v('le-tempat').trim(), jam: v('le-jam').trim(), kegiatan: v('le-kegiatan').trim() || 'Latihan Rutin',
-      maksFoto: Number(v('le-foto') || 6), kepsek: { nama: v('le-kepsek').trim(), nip: v('le-nip').trim() } };
+      maksFoto: Number(v('le-foto') || 6) };
     const s = bacaSimpan(); s.ekskul = s.ekskul || {};
     s.ekskul[aktif.nama] = { tempat: opsi.tempat, jam: opsi.jam, kegiatan: opsi.kegiatan, maksFoto: opsi.maksFoto };
-    s.kepsek = opsi.kepsek.nama; s.nip = opsi.kepsek.nip;
     tulisSimpan(s);
     return opsi;
   }
@@ -316,7 +308,7 @@
     const doc = susunPdf(window.jspdf.jsPDF, {
       ekskul: aktif.nama, bulan: bulan, jam: opsi.jam, tempat: opsi.tempat, sekolah: (window.SMKT_CONFIG || {}).NAMA_SEKOLAH,
       sesi: k.sesi, anggota: anggotaDari(k.rekap, aktif), foto: k.foto,
-      pembina: pembina.nama || '', pembinaNip: pembina.nip || '', kepsek: opsi.kepsek, kop: kop
+      pembina: pembina.nama || '', pembinaNip: pembina.nip || '', kop: kop
     });
     unduhBlob(doc.output('blob'), 'Daftar_Hadir_Pelatih_' + amanNama(aktif.nama) + '_' + bulan + '.pdf');
     const tanpa = k.sesi.filter((s) => !s.adaFoto).length;
