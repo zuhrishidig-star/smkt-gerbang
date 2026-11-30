@@ -876,3 +876,7 @@ textarea.isian { min-height: 0; resize: vertical; }
 .es-wajib { margin: 4px 0 8px; padding: 8px 12px; border-radius: 10px; background: var(--telat-latar); color: var(--telat); font-size: 14px; font-weight: 600; }
 .lap-eks { margin-top: 16px; }
 .lap-eks .sub-judul { margin-top: 0; }
+.lap-eks-atur { margin: 8px 0 12px; }
+.lap-eks-atur summary { cursor: pointer; font-weight: 700; padding: 6px 0; }
+.lap-eks-logo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.lap-eks-logo img { width: 48px; height: 48px; object-fit: contain; border: 1px solid var(--garis); border-radius: 8px; background: #fff; }

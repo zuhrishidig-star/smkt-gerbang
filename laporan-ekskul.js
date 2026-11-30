@@ -1,4 +1,4 @@
-/* Laporan Ekskul: unduh Daftar Hadir Pelatih (PDF F4) dan rekap kehadiran anggota (CSV untuk Excel).
+/* Laporan Ekskul: unduh Daftar Hadir Pelatih (PDF A4, templat seragam untuk semua ekskul) dan rekap kehadiran anggota (CSV untuk Excel).
  * Dimuat saat tombol unduh di tab Rekap ditekan. Memakai window.SMKT_TATIB dari tatib.js:
  *   { api, toast, esc, ekskul: () => ({ nama, jam, anggota, pembina }) }
  * Data diambil dari aksi server yang sudah ada: ekskul.rekap, ekskul.hari, ekskul.foto.
@@ -8,9 +8,9 @@
   const T = () => window.SMKT_TATIB;
   const NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
   const NAMA_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-  const F4 = [215, 330];          // kertas F4 / folio, milimeter
+  const F4 = [210, 297];          // kertas A4 (nama variabel dipertahankan), milimeter
   const TEPI = 15;
-  const LEBAR = F4[0] - 2 * TEPI;  // 185 mm
+  const LEBAR = F4[0] - 2 * TEPI;  // 180 mm
   const SIMPAN_KUNCI = 'smkt_laporan_ekskul';
 
   const tgl = (ymd) => { const p = String(ymd).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]); };
@@ -19,51 +19,89 @@
   const akhirBulan = (b) => { const m = /^(\d{4})-(\d{2})$/.exec(b); const d = new Date(Number(m[1]), Number(m[2]), 0); return d.getDate() + ' ' + NAMA_BULAN[d.getMonth()] + ' ' + d.getFullYear(); };
   const KODE = { Hadir: 'H', Izin: 'I', Sakit: 'S', Alpa: 'A' };
 
+  const tahunPelajaran = (b) => { const m = /^(\d{4})-(\d{2})$/.exec(b); const y = Number(m[1]); return Number(m[2]) >= 7 ? y + '/' + (y + 1) : (y - 1) + '/' + y; };
+  const jenisGambar = (u) => (/^data:image\/png/i.test(u) ? 'PNG' : 'JPEG');
+
   /* ------------------------------------------------------------------
    *  Penyusun PDF (murni: menerima jsPDF dan data, mengembalikan dokumen)
+   *  Templat SAMA untuk semua ekskul; yang berbeda hanya isian per ekskul:
+   *  nama resmi, logo (opsional), jadwal, tempat, pelatih, pembina.
    * ------------------------------------------------------------------
    * data = {
-   *   ekskul, bulan ('2026-12'), jam ('15.15 - 17.00'), tempat, sekolah,
+   *   ekskul, namaResmi, logo (dataURL, opsional), bulan ('2026-12'), jam, hari, tempat, sekolah,
    *   sesi: [{ tgl, pelatih: [nama], ttd: [nama], materi, status: { nis: 'Hadir' }, adaFoto }],
-   *   anggota: [{ nis, nama, kelas, keluar }],
+   *   pelatih: [semua nama pelatih ekskul], anggota: [{ nis, nama, kelas, keluar }],
    *   foto: [{ data (dataURL JPEG), tgl }],
    *   pembina: 'Nama Pembina', pembinaNip, kop: dataURL PNG (opsional)
    * } */
   function susunPdf(jsPDF, d) {
     const doc = new jsPDF({ unit: 'mm', format: F4, orientation: 'portrait' });
-    const bawah = F4[1] - 20;
+    const bawah = F4[1] - 18;
+    const resmi = String(d.namaResmi || d.ekskul);
     let y = TEPI;
 
+    function teks(isi, x, yy, opsi) { doc.text(isi, x, yy, opsi || {}); }
     function kop() {
       if (d.kop) {
         const p = doc.getImageProperties(d.kop);
-        const h = LEBAR * p.height / p.width;
-        doc.addImage(d.kop, 'PNG', TEPI, y, LEBAR, h);
-        y += h + 6;
+        const w = 165, h = w * p.height / p.width;
+        doc.addImage(d.kop, 'PNG', (F4[0] - w) / 2, y, w, h);
+        y += h + 4;
       }
     }
     function judul(baris) {
       doc.setFont('times', 'bold'); doc.setFontSize(12);
-      baris.forEach((b) => { doc.text(b, F4[0] / 2, y, { align: 'center' }); y += 5.5; });
+      baris.forEach((b) => { doc.splitTextToSize(b, LEBAR - 10).forEach((l) => { teks(l, F4[0] / 2, y, { align: 'center' }); y += 5.3; }); });
       y += 2;
     }
-    function teks(isi, x, yy, opsi) { doc.text(isi, x, yy, opsi || {}); }
+    /** Kotak identitas ekskul: sama untuk semua ekskul, logo ekskul di kanan bila ada. */
+    function identitas() {
+      const baris = [
+        ['Ekstrakurikuler', resmi],
+        ['Pembina', d.pembina || '-'],
+        ['Pelatih', (d.pelatih && d.pelatih.length ? d.pelatih.join(', ') : '-')],
+        ['Latihan rutin', [d.hari, d.jam ? 'pukul ' + d.jam : '', d.tempat].filter(Boolean).join(', ') + ' (' + d.sesi.length + ' pertemuan bulan ini)']
+      ];
+      const lebarLogo = d.logo ? 24 : 0;
+      const lebarIsi = LEBAR - lebarLogo - 8 - 44;
+      doc.setFontSize(10.5);
+      const tinggiBaris = baris.map((b) => { doc.setFont('times', 'normal'); return Math.max(1, doc.splitTextToSize(String(b[1]), lebarIsi).length) * 4.6; });
+      const tinggi = Math.max(tinggiBaris.reduce((a, x) => a + x, 0) + 5, d.logo ? 24 : 0);
+      doc.setDrawColor(120); doc.setLineWidth(0.3);
+      doc.rect(TEPI, y, LEBAR, tinggi);
+      let yy = y + 5.2;
+      baris.forEach((b, i) => {
+        doc.setFont('times', 'normal'); teks(b[0], TEPI + 4, yy); teks(':', TEPI + 42, yy);
+        doc.setFont('times', b[0] === 'Ekstrakurikuler' ? 'bold' : 'normal');
+        doc.splitTextToSize(String(b[1]), lebarIsi).forEach((l, j) => teks(l, TEPI + 45, yy + j * 4.6));
+        yy += tinggiBaris[i];
+      });
+      if (d.logo) {
+        try {
+          const p = doc.getImageProperties(d.logo);
+          const sk = Math.min(22 / p.width, (tinggi - 4) / p.height);
+          const w = p.width * sk, h = p.height * sk;
+          doc.addImage(d.logo, jenisGambar(d.logo), TEPI + LEBAR - 3 - 22 + (22 - w) / 2, y + (tinggi - h) / 2, w, h);
+        } catch (e) { /* logo rusak: lewati */ }
+      }
+      doc.setDrawColor(0); doc.setLineWidth(0.2);
+      y += tinggi + 5;
+    }
 
     /* ---------- Halaman 1: daftar hadir pelatih ---------- */
     kop();
-    judul(['DAFTAR HADIR PELATIH', 'EKSTRAKURIKULER ' + String(d.ekskul).toUpperCase(), String(d.sekolah || 'SMP Negeri 1 Wonosari').toUpperCase(), namaBulan(d.bulan).toUpperCase()]);
-    doc.setFont('times', 'normal'); doc.setFontSize(11);
-    if (d.jam) { teks('Waktu latihan rutin: pukul ' + d.jam, TEPI, y); y += 6; }
+    judul(['DAFTAR HADIR PELATIH EKSTRAKURIKULER', 'BULAN ' + namaBulan(d.bulan).toUpperCase(), 'TAHUN PELAJARAN ' + tahunPelajaran(d.bulan)]);
+    identitas();
 
     const kol = [
-      { j: 'NO', w: 10 }, { j: 'HARI/TANGGAL', w: 42 }, { j: 'NAMA PELATIH', w: 43 },
-      { j: 'KEGIATAN', w: 35 }, { j: 'TEMPAT', w: 35 }, { j: 'TTD', w: 20 }
+      { j: 'NO', w: 9 }, { j: 'HARI / TANGGAL', w: 40 }, { j: 'NAMA PELATIH', w: 42 },
+      { j: 'KEGIATAN', w: 34 }, { j: 'TEMPAT', w: 34 }, { j: 'TTD', w: 21 }
     ];
     function kepalaTabel() {
       doc.setFont('times', 'bold'); doc.setFontSize(10);
       let x = TEPI;
-      kol.forEach((k) => { doc.rect(x, y, k.w, 8); teks(k.j, x + k.w / 2, y + 5.3, { align: 'center' }); x += k.w; });
-      y += 8;
+      kol.forEach((k) => { doc.setFillColor(225, 236, 246); doc.rect(x, y, k.w, 7, 'FD'); doc.setTextColor(0); teks(k.j, x + k.w / 2, y + 4.8, { align: 'center' }); x += k.w; });
+      y += 7;
       doc.setFont('times', 'normal');
     }
     kepalaTabel();
@@ -77,16 +115,16 @@
         s.ttd && s.ttd.length ? ['TTD di', 'aplikasi'] : []
       ];
       const n = Math.max.apply(null, sel.map((c) => c.length));
-      const h = Math.max(12, n * 4.4 + 4);
+      const h = Math.max(10.5, n * 4 + 2.6);
       if (y + h > bawah) { doc.addPage(); y = TEPI; kepalaTabel(); }
       let x = TEPI;
       doc.setFontSize(10);
       sel.forEach((c, k) => {
         doc.rect(x, y, kol[k].w, h);
-        const awal = y + (h - c.length * 4.4) / 2 + 3.2;
+        const awal = y + (h - c.length * 4) / 2 + 2.9;
         c.forEach((b, j) => {
-          if (k === 2) teks(b, x + 1.5, awal + j * 4.4);
-          else teks(b, x + kol[k].w / 2, awal + j * 4.4, { align: 'center' });
+          if (k === 2) teks(b, x + 1.5, awal + j * 4);
+          else teks(b, x + kol[k].w / 2, awal + j * 4, { align: 'center' });
         });
         x += kol[k].w;
       });
@@ -96,18 +134,18 @@
       doc.rect(TEPI, y, LEBAR, 12); teks('Belum ada pertemuan tercatat pada bulan ini.', F4[0] / 2, y + 7.5, { align: 'center' }); y += 12;
     }
     const tanpaFoto = d.sesi.filter((s) => !s.adaFoto).length;
-    y += 5;
+    y += 4;
     doc.setFontSize(9); doc.setFont('times', 'italic');
-    const catatan = [d.sesi.length + ' pertemuan tercatat di aplikasi SMKT.'];
+    const catatan = ['Disusun dari aplikasi SMKT. ' + d.sesi.length + ' pertemuan tercatat.'];
     if (tanpaFoto) catatan.push(tanpaFoto + ' pertemuan belum dilengkapi foto kegiatan.');
-    teks(catatan.join(' '), TEPI, y); y += 8;
+    teks(catatan.join(' '), TEPI, y); y += 5;
 
     /* tanda tangan pembina (tanpa Kepala Sekolah) */
-    if (y + 40 > bawah) { doc.addPage(); y = TEPI + 5; }
+    if (y + 27 > F4[1] - 10) { doc.addPage(); y = TEPI + 5; }
     doc.setFont('times', 'normal'); doc.setFontSize(11);
-    const kanan = F4[0] / 2 + 15;
+    const kanan = F4[0] / 2 + 20;
     teks('Wonosari, ' + akhirBulan(d.bulan), kanan, y); y += 5;
-    teks('Pembina Ekstrakurikuler', kanan, y); y += 24;
+    teks('Pembina Ekstrakurikuler', kanan, y); y += 17;
     doc.setFont('times', 'bold');
     teks(d.pembina || '.................................................', kanan, y); y += 5;
     doc.setFont('times', 'normal');
@@ -117,8 +155,11 @@
     if (d.foto.length) {
       doc.addPage(); y = TEPI;
       doc.setFont('times', 'bold'); doc.setFontSize(12);
-      teks('Lampiran kegiatan', TEPI, y + 4); y += 10;
-      const kotakW = 88, kotakH = 66, jarak = 9;
+      teks('LAMPIRAN DOKUMENTASI KEGIATAN', F4[0] / 2, y + 4, { align: 'center' }); y += 5.5;
+      teks('EKSTRAKURIKULER ' + resmi.toUpperCase(), F4[0] / 2, y + 4, { align: 'center' }); y += 5.5;
+      doc.setFont('times', 'normal'); doc.setFontSize(11);
+      teks('Bulan ' + namaBulan(d.bulan), F4[0] / 2, y + 4, { align: 'center' }); y += 11;
+      const kotakW = 85, kotakH = 64, jarak = 10;
       d.foto.forEach((f, i) => {
         const kolom = i % 2;
         if (kolom === 0 && i > 0) y += kotakH + 13;
@@ -140,8 +181,8 @@
       const lebarH = 297 - 2 * TEPI;
       y = TEPI;
       doc.setFont('times', 'bold'); doc.setFontSize(12);
-      teks('REKAP KEHADIRAN ANGGOTA EKSTRAKURIKULER ' + String(d.ekskul).toUpperCase(), 297 / 2, y + 4, { align: 'center' }); y += 6;
-      teks(namaBulan(d.bulan).toUpperCase(), 297 / 2, y + 4, { align: 'center' }); y += 9;
+      doc.splitTextToSize('REKAP KEHADIRAN ANGGOTA EKSTRAKURIKULER ' + resmi.toUpperCase(), 250).forEach((l) => { teks(l, 297 / 2, y + 4, { align: 'center' }); y += 5.5; });
+      teks('BULAN ' + namaBulan(d.bulan).toUpperCase() + ' · TAHUN PELAJARAN ' + tahunPelajaran(d.bulan), 297 / 2, y + 4, { align: 'center' }); y += 9;
       const tetap = [{ j: 'NO', w: 9 }, { j: 'NAMA', w: 62 }, { j: 'KELAS', w: 14 }];
       const ringkas = ['H', 'I', 'S', 'A'].map((j) => ({ j: j, w: 8 })).concat([{ j: '%', w: 11 }]);
       const sisa = lebarH - tetap.concat(ringkas).reduce((a, k) => a + k.w, 0);
@@ -149,16 +190,16 @@
       const kolom = tetap.concat(d.sesi.map((s) => ({ j: String(tgl(s.tgl).getDate()), w: wTgl }))).concat(ringkas);
       const lebarTabel = kolom.reduce((a, k) => a + k.w, 0);
       const x0 = TEPI + (lebarH - lebarTabel) / 2;
-      const bawahH = 210 - 15;
+      const bawahH = 210 - 12;
       function kepala() {
         doc.setFont('times', 'bold'); doc.setFontSize(9);
         let x = x0;
-        kolom.forEach((k) => { doc.rect(x, y, k.w, 7); teks(k.j, x + k.w / 2, y + 4.7, { align: 'center' }); x += k.w; });
+        kolom.forEach((k) => { doc.setFillColor(225, 236, 246); doc.rect(x, y, k.w, 7, 'FD'); doc.setTextColor(0); teks(k.j, x + k.w / 2, y + 4.7, { align: 'center' }); x += k.w; });
         y += 7; doc.setFont('times', 'normal');
       }
       kepala();
       d.anggota.forEach((a, i) => {
-        if (y + 5 > bawahH) { doc.addPage('a4', 'landscape'); y = TEPI; kepala(); }
+        if (y + 4.5 > bawahH) { doc.addPage('a4', 'landscape'); y = TEPI; kepala(); }
         const hit = { H: 0, I: 0, S: 0, A: 0 };
         const kode = d.sesi.map((s) => { const k = KODE[(s.status || {})[a.nis]] || ''; if (k) hit[k]++; return k; });
         const tercatat = hit.H + hit.I + hit.S + hit.A;
@@ -167,14 +208,14 @@
           .concat([hit.H, hit.I, hit.S, hit.A].map(String))
           .concat([tercatat ? Math.round(hit.H / tercatat * 100) + '' : '-']);
         let x = x0;
-        doc.setFontSize(9);
+        doc.setFontSize(8.5);
         kolom.forEach((k, j) => {
-          doc.rect(x, y, k.w, 5);
-          if (j === 1) teks(isi[j], x + 1.5, y + 3.6);
-          else teks(isi[j], x + k.w / 2, y + 3.6, { align: 'center' });
+          doc.rect(x, y, k.w, 4.5);
+          if (j === 1) teks(isi[j], x + 1.5, y + 3.3);
+          else teks(isi[j], x + k.w / 2, y + 3.3, { align: 'center' });
           x += k.w;
         });
-        y += 5;
+        y += 4.5;
       });
       y += 5; doc.setFont('times', 'italic'); doc.setFontSize(9);
       teks('Keterangan: H = Hadir, I = Izin, S = Sakit, A = Alpa, - = belum diabsen. Angka di kepala kolom adalah tanggal pertemuan.', x0, y);
@@ -269,30 +310,56 @@
   function formHtml(aktif, bulan) {
     const esc = T().esc;
     const s = bacaSimpan(), per = (s.ekskul || {})[aktif.nama] || {};
+    const isian = (id, label, nilai, ph, maks) => '<div><label class="label" for="' + id + '">' + label + '</label><input id="' + id + '" class="isian" type="text" maxlength="' + (maks || 80) + '"' +
+      (ph ? ' placeholder="' + esc(ph) + '"' : '') + ' value="' + esc(nilai || '') + '"></div>';
     return '<div class="blok lap-eks">' +
       '<h3 class="sub-judul">Unduh laporan ' + esc(namaBulan(bulan)) + '</h3>' +
-      '<p class="keterangan">Daftar hadir pelatih (PDF ukuran F4) disusun dari absensi, pelatih yang hadir, catatan latihan, dan foto yang tersimpan di aplikasi. Foto yang dilampirkan hanya foto yang diambil pada pertemuan itu.</p>' +
-      '<div class="dua-kolom">' +
-      '<div><label class="label" for="le-tempat">Tempat latihan</label><input id="le-tempat" class="isian" type="text" maxlength="80" value="' + esc(per.tempat || 'Lapangan SMP Negeri 1 Wonosari') + '"></div>' +
-      '<div><label class="label" for="le-jam">Jam latihan</label><input id="le-jam" class="isian" type="text" maxlength="40" placeholder="15.15 - 17.00" value="' + esc(per.jam || aktif.jam || '') + '"></div>' +
-      '</div><div class="dua-kolom">' +
-      '<div><label class="label" for="le-kegiatan">Kegiatan bila catatan kosong</label><input id="le-kegiatan" class="isian" type="text" maxlength="60" value="' + esc(per.kegiatan || 'Latihan Rutin') + '"></div>' +
-      '<div><label class="label" for="le-foto">Foto lampiran</label><select id="le-foto" class="isian">' +
+      '<p class="keterangan">Daftar hadir pelatih (PDF ukuran A4) memakai templat yang sama untuk semua ekskul. Isian di bawah ini khusus untuk ' + esc(aktif.nama) + ' dan cukup diisi sekali.</p>' +
+      '<details class="lap-eks-atur"' + (per.namaResmi ? '' : ' open') + '><summary>Data templat ' + esc(aktif.nama) + '</summary>' +
+      '<div class="dua-kolom">' + isian('le-resmi', 'Nama lengkap ekskul', per.namaResmi || aktif.nama, 'Contoh: Pasukan Baris Berbaris (Paskibra)', 120) +
+      isian('le-hari', 'Hari latihan rutin', per.hari || aktif.hari || '', 'Contoh: Senin dan Kamis', 60) + '</div>' +
+      '<div class="dua-kolom">' + isian('le-jam', 'Jam latihan', per.jam || aktif.jam || '', '15.15 - 17.00', 40) +
+      isian('le-tempat', 'Tempat latihan', per.tempat || 'Lapangan SMP Negeri 1 Wonosari') + '</div>' +
+      '<div class="dua-kolom">' + isian('le-kegiatan', 'Kegiatan bila catatan kosong', per.kegiatan || 'Latihan Rutin', '', 60) +
+      '<div><span class="label">Logo ekskul <span class="redup">(opsional)</span></span>' +
+      '<div class="lap-eks-logo">' + (per.logo ? '<img id="le-logo-img" alt="Logo ' + esc(aktif.nama) + '" src="' + per.logo + '">' : '<img id="le-logo-img" alt="" hidden>') +
+      '<label class="tombol tombol-garis" for="le-logo">' + (per.logo ? 'Ganti logo' : 'Pilih logo') + '</label>' +
+      '<input type="file" id="le-logo" class="input-foto" accept="image/png,image/jpeg">' +
+      (per.logo ? '<button type="button" class="tautan merah" data-le="hapus-logo">Hapus</button>' : '') + '</div></div></div>' +
+      '</details>' +
+      '<div class="dua-kolom"><div><label class="label" for="le-foto">Foto lampiran</label><select id="le-foto" class="isian">' +
       [['6', '6 foto (merata per pertemuan)'], ['12', '12 foto'], ['0', 'Semua foto']].map((o) => '<option value="' + o[0] + '"' + (String(per.maksFoto || '6') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') +
       '</select></div></div>' +
-      '<div class="aksi-riwayat"><button type="button" class="tombol tombol-utama" data-le="pdf">Unduh daftar hadir pelatih (PDF)</button>' +
+      '<div class="aksi-riwayat"><button type="button" class="tombol tombol-utama" data-le="pdf">Unduh daftar hadir pelatih (PDF A4)</button>' +
       '<button type="button" class="tombol tombol-garis" data-le="csv">Unduh rekap anggota (Excel/CSV)</button></div>' +
       '<p class="status-simpan" id="le-status" aria-live="polite"></p></div>';
   }
 
   function bacaForm(aktif) {
     const v = (id) => (document.getElementById(id) || {}).value || '';
-    const opsi = { tempat: v('le-tempat').trim(), jam: v('le-jam').trim(), kegiatan: v('le-kegiatan').trim() || 'Latihan Rutin',
-      maksFoto: Number(v('le-foto') || 6) };
     const s = bacaSimpan(); s.ekskul = s.ekskul || {};
-    s.ekskul[aktif.nama] = { tempat: opsi.tempat, jam: opsi.jam, kegiatan: opsi.kegiatan, maksFoto: opsi.maksFoto };
+    const lama = s.ekskul[aktif.nama] || {};
+    const opsi = { namaResmi: v('le-resmi').trim() || aktif.nama, hari: v('le-hari').trim(), tempat: v('le-tempat').trim(), jam: v('le-jam').trim(),
+      kegiatan: v('le-kegiatan').trim() || 'Latihan Rutin', maksFoto: Number(v('le-foto') || 6), logo: lama.logo || '' };
+    s.ekskul[aktif.nama] = Object.assign({}, lama, { namaResmi: opsi.namaResmi, hari: opsi.hari, tempat: opsi.tempat, jam: opsi.jam, kegiatan: opsi.kegiatan, maksFoto: opsi.maksFoto });
     tulisSimpan(s);
     return opsi;
+  }
+  /** Logo ekskul dikecilkan (maks. 300 px) dan disimpan di perangkat ini. */
+  async function simpanLogo(aktif, file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('Logo tidak bisa dibuka.')); i.src = url; });
+      const sk = Math.min(1, 300 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * sk); c.height = Math.round(img.naturalHeight * sk);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const data = c.toDataURL('image/png');
+      const s = bacaSimpan(); s.ekskul = s.ekskul || {};
+      s.ekskul[aktif.nama] = Object.assign({}, s.ekskul[aktif.nama] || {}, { logo: data });
+      tulisSimpan(s);
+      return data;
+    } finally { URL.revokeObjectURL(url); }
   }
 
   async function unduhPdf(aktif, bulan) {
@@ -306,7 +373,8 @@
     const saya = String((T().guru || {}).email || '').toLowerCase();
     const pembina = (aktif.pembina || []).filter((g) => g.email === saya)[0] || (aktif.pembina || [])[0] || {};
     const doc = susunPdf(window.jspdf.jsPDF, {
-      ekskul: aktif.nama, bulan: bulan, jam: opsi.jam, tempat: opsi.tempat, sekolah: (window.SMKT_CONFIG || {}).NAMA_SEKOLAH,
+      ekskul: aktif.nama, namaResmi: opsi.namaResmi, logo: opsi.logo, hari: opsi.hari, pelatih: aktif.pelatih || [],
+      bulan: bulan, jam: opsi.jam, tempat: opsi.tempat, sekolah: (window.SMKT_CONFIG || {}).NAMA_SEKOLAH,
       sesi: k.sesi, anggota: anggotaDari(k.rekap, aktif), foto: k.foto,
       pembina: pembina.nama || '', pembinaNip: pembina.nip || '', kop: kop
     });
@@ -340,9 +408,21 @@
 
   function pasang(wadah, aktif, bulan) {
     wadah.innerHTML = formHtml(aktif, bulan);
+    wadah.addEventListener('change', async (ev) => {
+      if (ev.target.id !== 'le-logo') return;
+      const f = ev.target.files && ev.target.files[0]; ev.target.value = '';
+      if (!f) return;
+      try { bacaForm(aktif); await simpanLogo(aktif, f); wadah.innerHTML = formHtml(aktif, bulan); T().toast('Logo ' + aktif.nama + ' tersimpan di perangkat ini.', 'hadir'); }
+      catch (er) { T().toast(er.message, 'galat', 5000); }
+    });
     wadah.addEventListener('click', async (ev) => {
-      const b = ev.target.closest('button[data-le]'); if (!b) return;
-      const semua = wadah.querySelectorAll('button[data-le]');
+      if (ev.target.closest('button[data-le="hapus-logo"]')) {
+        bacaForm(aktif);
+        const s = bacaSimpan(); if (s.ekskul && s.ekskul[aktif.nama]) delete s.ekskul[aktif.nama].logo; tulisSimpan(s);
+        wadah.innerHTML = formHtml(aktif, bulan); return;
+      }
+      const b = ev.target.closest('button[data-le="pdf"], button[data-le="csv"]'); if (!b) return;
+      const semua = wadah.querySelectorAll('button[data-le="pdf"], button[data-le="csv"]');
       semua.forEach((x) => { x.disabled = true; });
       try {
         if (b.dataset.le === 'pdf') await unduhPdf(aktif, bulan); else await unduhCsv(aktif, bulan);

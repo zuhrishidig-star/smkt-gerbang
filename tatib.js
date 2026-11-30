@@ -3270,7 +3270,7 @@
     const e = eAktif(); if (!e) return;
     window.SMKT_TATIB = { api: api, toast: toast, esc: esc, guru: S.guru };
     if (!window.SMKTLaporanEkskul) {
-      await new Promise((ok, gagal) => { const sc = document.createElement('script'); sc.src = 'laporan-ekskul.js?v=20261130b'; sc.onload = ok; sc.onerror = () => gagal(new Error('Gagal memuat menu unduh laporan')); document.head.appendChild(sc); })
+      await new Promise((ok, gagal) => { const sc = document.createElement('script'); sc.src = 'laporan-ekskul.js?v=20261130c'; sc.onload = ok; sc.onerror = () => gagal(new Error('Gagal memuat menu unduh laporan')); document.head.appendChild(sc); })
         .catch((er) => toast(er.message, 'galat', 5000));
     }
     const w = $('e-unduh');
