@@ -2091,6 +2091,35 @@
       return d;
     } finally { URL.revokeObjectURL(url); }
   }
+  /** Foto kegiatan ekskul: dikecilkan lalu dicap tanggal dan jam pengambilan (dari berkas foto)
+   *  di pojok kanan bawah, supaya foto lama tidak bisa tampil sebagai foto pertemuan lain. */
+  async function fotoBerstempel(file, label) {
+    const waktu = new Date(file.lastModified || Date.now());
+    const f = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' });
+    const tgl = f.format(waktu);
+    const jam = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false }).format(waktu).replace(':', '.');
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('Foto tidak bisa dibuka.')); i.src = url; });
+      const sk = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * sk); c.height = Math.round(img.naturalHeight * sk);
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0, c.width, c.height);
+      const p = tgl.split('-').map(Number), dt = new Date(p[0], p[1] - 1, p[2]);
+      const teks = (label ? label + ' · ' : '') + NAMA_HARI_PENDEK[dt.getDay()] + ', ' + p[2] + ' ' + NAMA_BULAN_PENDEK[p[1] - 1] + ' ' + p[0] + ', ' + jam + ' WIB';
+      const ukuran = Math.max(14, Math.round(c.width / 38));
+      g.font = '700 ' + ukuran + 'px "Plus Jakarta Sans", Arial, sans-serif';
+      const lebar = g.measureText(teks).width, pad = Math.round(ukuran * 0.5);
+      g.fillStyle = 'rgba(0,0,0,0.55)';
+      g.fillRect(c.width - lebar - pad * 3, c.height - ukuran - pad * 3, lebar + pad * 2, ukuran + pad * 2);
+      g.fillStyle = '#fff'; g.textBaseline = 'top';
+      g.fillText(teks, c.width - lebar - pad * 2, c.height - ukuran - pad * 2);
+      let q = 0.78, d = c.toDataURL('image/jpeg', q);
+      while (d.length * 0.75 > 380000 && q > 0.4) { q -= 0.1; d = c.toDataURL('image/jpeg', q); }
+      return { data: d, tgl: tgl };
+    } finally { URL.revokeObjectURL(url); }
+  }
   /** Input foto + pratinjau + tombol hapus. Mengembalikan pengambil data URL. */
   function pasangInputFoto(idInput, idPratinjau, idHapus, idLabel) {
     const o = { data: '' };
@@ -3231,8 +3260,21 @@
             '<td class="persen">' + (a.persen === null ? '–' : a.persen + '%') + '</td></tr>').join('') + '</tbody></table></div>';
       }
       h += rekapSesiHtml(d);
+      if (n) h += '<div id="e-unduh"><p class="memuat">Menyiapkan unduhan laporan…</p></div>';
       $('e-rekap-isi').innerHTML = h;
+      if (n) pasangUnduhE(bulan);
     } catch (er) { $('e-rekap-isi').innerHTML = '<p class="memuat">' + esc(er.message) + '</p>'; }
+  }
+  /** Formulir unduh Daftar Hadir Pelatih (PDF F4) dan rekap anggota (CSV), dari laporan-ekskul.js. */
+  async function pasangUnduhE(bulan) {
+    const e = eAktif(); if (!e) return;
+    window.SMKT_TATIB = { api: api, toast: toast, esc: esc, guru: S.guru };
+    if (!window.SMKTLaporanEkskul) {
+      await new Promise((ok, gagal) => { const sc = document.createElement('script'); sc.src = 'laporan-ekskul.js?v=20261130a'; sc.onload = ok; sc.onerror = () => gagal(new Error('Gagal memuat menu unduh laporan')); document.head.appendChild(sc); })
+        .catch((er) => toast(er.message, 'galat', 5000));
+    }
+    const w = $('e-unduh');
+    if (w && window.SMKTLaporanEkskul) window.SMKTLaporanEkskul.pasang(w, e, bulan);
   }
 
   function renderAnggotaE() {
@@ -3656,6 +3698,11 @@
     $('es-foto-label').textContent = s.foto.length >= 6 ? 'Maksimal 6 foto' : s.foto.length ? 'Tambah foto' : 'Ambil foto kegiatan';
     $('es-foto-input').disabled = s.foto.length >= 6;
     $('es-status').textContent = ES.sesi ? 'Tersimpan pukul ' + (s.waktu || '-') + '.' : 'Belum disimpan untuk tanggal ini.';
+    const wajib = $('es-wajib');
+    if (wajib) {
+      wajib.hidden = s.foto.length > 0;
+      wajib.textContent = 'Wajib: ambil minimal 1 foto bersama pelatih pada pertemuan ini. Pertemuan tanpa foto ditandai di daftar hadir bulanan.';
+    }
     const perlu = s.foto.filter((id) => !ES.foto.has(id));
     if (perlu.length) {
       api('ekskul.foto', { ekskul: E.aktif, ids: perlu }).then((d) => {
@@ -3759,9 +3806,15 @@
       if (!files.length) return;
       $('es-status').textContent = 'Mengunggah ' + files.length + ' foto…';
       try {
-        const foto = [];
-        for (const f of files) foto.push(await kompresFoto(f, 1280, 380000));
+        const foto = [], beda = [];
+        for (const f of files) {
+          const r = await fotoBerstempel(f, E.aktif);
+          foto.push(r.data);
+          if (r.tgl !== E.tanggal) beda.push(r.tgl);
+        }
         await simpanSesiE({ foto: foto });
+        if (beda.length) toast('Perhatian: ' + beda.length + ' foto diambil tanggal ' + beda.map((t) => tglManis(t, true)).join(', ') +
+          ', bukan tanggal latihan ini. Tanggal asli tercetak di foto. Hapus bila bukan foto pertemuan ini.', 'galat', 9000);
       } catch (er) { toast(er.message, 'galat', 5000); }
     });
     $('es-foto').addEventListener('click', (ev) => {

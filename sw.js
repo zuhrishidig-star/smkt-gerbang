@@ -3,10 +3,10 @@
  * antrean scan disimpan oleh app.js dan kios.js.
  * Model wajah (vendor/mediapipe, ±27 MB) sengaja tidak dipasang di awal:
  * tersimpan otomatis saat kios pertama kali dibuka. */
-const CACHE = 'smkt-gerbang-v45';
+const CACHE = 'smkt-gerbang-v46';
 const ASET = [
   './', 'index.html', 'style.css', 'tema.css', 'config.js', 'app.js', 'manifest.webmanifest',
-  'tatib.html', 'tatib.css', 'tatib.js',
+  'tatib.html', 'tatib.css', 'tatib.js', 'laporan-ekskul.js',
   'kios.html', 'kios.css', 'kios.js', 'vendor/jsQR.js',
   'vendor/html5-qrcode.min.js',
   'fonts/plus-jakarta-sans-latin-500-normal.woff2',

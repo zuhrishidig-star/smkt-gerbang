@@ -871,3 +871,8 @@ textarea.isian { min-height: 0; resize: vertical; }
 .form-laporan .segmen label { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--garis, #c9d1de); border-radius: 999px; background: #fff; cursor: pointer; }
 .b-alfa .tag { margin-left: 6px; }
 .form-laporan input[type="radio"] { width: auto; padding: 0; }
+
+/* Ekskul: wajib foto & unduh laporan (v1.26) */
+.es-wajib { margin: 4px 0 8px; padding: 8px 12px; border-radius: 10px; background: var(--telat-latar); color: var(--telat); font-size: 14px; font-weight: 600; }
+.lap-eks { margin-top: 16px; }
+.lap-eks .sub-judul { margin-top: 0; }
